@@ -3,6 +3,7 @@ from __future__ import annotations
 from configparser import ConfigParser
 from dataclasses import dataclass
 from pathlib import Path
+import ntpath
 
 from .paths import expand_env_vars
 
@@ -34,7 +35,20 @@ class WinKamConfig:
 def _get_required(cp: ConfigParser, section: str, key: str) -> str:
     if not cp.has_option(section, key):
         raise ValueError(f"config.ini missing [{section}] {key}")
-    return expand_env_vars(cp.get(section, key))
+    value = expand_env_vars(cp.get(section, key)).strip().strip('"')
+    # Reject values that can never be safe cleanup targets. Full target checks
+    # are repeated immediately before deletion in cleaner.py.
+    drive, _ = ntpath.splitdrive(value)
+    normalized = ntpath.normpath(value)
+    if not value or value in {".", ".."} or ".." in normalized.split("\\"):
+        raise ValueError(f"config.ini has unsafe empty/relative path [{section}] {key}")
+    if drive and normalized.rstrip("\\/") == drive.rstrip("\\/"):
+        raise ValueError(f"config.ini path cannot be a drive root [{section}] {key}")
+    if not drive and normalized in {"/", "\\"}:
+        raise ValueError(f"config.ini path cannot be a filesystem root [{section}] {key}")
+    if value.startswith(("%", "$")) or "%" in value:
+        raise ValueError(f"config.ini has unresolved environment variable [{section}] {key}")
+    return value
 
 
 def load_config(path: Path) -> WinKamConfig:

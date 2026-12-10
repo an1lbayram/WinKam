@@ -3,6 +3,61 @@ function sleep(ms) {
 }
 
 /**
+ * Raised when an IPC call to the Electron main process fails to complete
+ * (i.e. the `invoke()` promise itself rejects, as opposed to the handler
+ * resolving with an `{ ok: false, error }` payload). Carries enough
+ * context (channel, attempt count, underlying cause) for callers to show
+ * a useful message or decide whether to retry.
+ */
+export class WinkamApiError extends Error {
+    constructor(message, { code = 'ipc_invoke_failed', channel, attempts = 1, retryable = false, cause } = {}) {
+        super(message)
+        this.name = 'WinkamApiError'
+        this.code = code
+        this.channel = channel
+        this.attempts = attempts
+        this.retryable = retryable
+        if (cause !== undefined) this.cause = cause
+    }
+}
+
+// Transport-level failures (IPC channel missing, main process crashed mid-call,
+// etc.) are usually transient and safe to retry. Anything else is treated as
+// non-retryable by default so callers don't loop on a deterministic failure.
+function defaultIsRetryable(error) {
+    const message = String(error ?.message ?? error ?? '')
+    return /No handler registered|ERR_IPC|disconnected|timed? ?out/i.test(message)
+}
+
+/**
+ * Wraps `window.winkam.invoke` with bounded retries and exponential backoff.
+ * On final failure, rejects with a `WinkamApiError` describing the channel,
+ * number of attempts made, and whether the failure looked retryable.
+ */
+export async function invokeWithRetry(channel, payload, { retries = 2, retryDelayMs = 250, isRetryable = defaultIsRetryable } = {}) {
+    let lastError
+    for (let attempt = 1; attempt <= retries + 1; attempt++) {
+        try {
+            return await window.winkam.invoke(channel, payload)
+        } catch (err) {
+            lastError = err
+            const retryable = isRetryable(err)
+            if (!retryable || attempt > retries) {
+                throw new WinkamApiError(`"${channel}" IPC cagrisi basarisiz oldu: ${err ?.message ?? err}`, {
+                    channel,
+                    attempts: attempt,
+                    retryable,
+                    cause: err,
+                })
+            }
+            await sleep(retryDelayMs * attempt)
+        }
+    }
+    // Unreachable, but keeps control flow analysis happy.
+    throw lastError
+}
+
+/**
  * Checks if the Electron context bridge has been successfully injected.
  */
 function hasElectronBridge() {
@@ -22,7 +77,7 @@ export function isElectronAvailable() {
 
 export async function electronPing() {
     if (hasElectronBridge()) {
-        return await window.winkam.invoke('winkam:ping')
+        return await invokeWithRetry('winkam:ping')
     }
     // Mock
     await sleep(200)
@@ -31,7 +86,7 @@ export async function electronPing() {
 
 export async function listLogs() {
     if (hasElectronBridge()) {
-        return await window.winkam.invoke('winkam:logs:list')
+        return await invokeWithRetry('winkam:logs:list')
     }
     // Mock
     await sleep(300)
@@ -46,7 +101,7 @@ export async function listLogs() {
 
 export async function readLog(name) {
     if (hasElectronBridge()) {
-        return await window.winkam.invoke('winkam:logs:read', { name })
+        return await invokeWithRetry('winkam:logs:read', { name })
     }
     // Mock
     await sleep(300)

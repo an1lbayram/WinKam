@@ -71,6 +71,19 @@ class TestRefuseRootDrive:
             cleaner.clean_dir(str(anchor), tmp_logger)
         assert exc_info.value.code == 1
 
+    @pytest.mark.parametrize("target", ["", "C:\\\\", "C:\\Windows", "C:\\Users", "relative\\cache"])
+    def test_cleanup_path_validator_rejects_empty_roots_and_broad_targets(self, target: str):
+        assert cleaner._safe_cleanup_target(target) is None
+
+    def test_cleanup_path_validator_allows_narrow_absolute_target(self):
+        assert cleaner._safe_cleanup_target("C:\\Windows\\Temp") is not None
+
+    def test_clean_dir_does_not_touch_windows_root_targets(self, tmp_logger: Logger, monkeypatch: pytest.MonkeyPatch):
+        monkeypatch.setattr(Path, "exists", lambda self: True)
+        monkeypatch.setattr(Path, "is_dir", lambda self: True)
+        monkeypatch.setattr(Path, "iterdir", lambda self: (_ for _ in ()).throw(AssertionError("must not iterate")))
+        cleaner.clean_dir("C:\\Windows", tmp_logger)
+
 
 class TestCleanDir:
     def test_removes_children_but_keeps_directory(self, tmp_path: Path, tmp_logger: Logger):
@@ -207,3 +220,22 @@ class TestDoCleanAdvanced:
 
         cfg = make_config(memory_dump=str(tmp_path / "MEMORY.DMP"))  # does not exist
         cleaner.do_clean("ADVANCED", cfg, tmp_logger)  # must not raise
+
+    def test_advanced_deletes_memory_dump_under_windows_root(
+        self, tmp_logger: Logger, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Regression: the real config ships MEMORY_DUMP=C:\\Windows\\MEMORY.DMP.
+        Unlinking a single named file must not be blocked by the directory
+        whitelist that guards recursive clean_dir/estimate_size targets."""
+        monkeypatch.setattr(cleaner, "clean_dir", lambda p, logger: None)
+        monkeypatch.setattr(cleaner, "clear_recycle_bin", lambda logger: None)
+        monkeypatch.setattr(cleaner, "run", MagicMock())
+        monkeypatch.setattr(Path, "exists", lambda self: True)
+        monkeypatch.setattr(Path, "is_file", lambda self: True)
+        unlinked: list[Path] = []
+        monkeypatch.setattr(Path, "unlink", lambda self, *a, **k: unlinked.append(self))
+
+        cfg = make_config(memory_dump="C:\\Windows\\MEMORY.DMP")
+        cleaner.do_clean("ADVANCED", cfg, tmp_logger)
+
+        assert unlinked == [Path("C:\\Windows\\MEMORY.DMP")]

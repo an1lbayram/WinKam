@@ -31,37 +31,55 @@ def build_parser() -> argparse.ArgumentParser:
     return p
 
 
-def main(argv: list[str] | None = None) -> None:
+def main(argv: list[str] | None = None) -> int:
     if sys.platform == "win32":
         import ctypes
         ctypes.windll.kernel32.SetConsoleOutputCP(65001)
 
-    args = build_parser().parse_args(argv)
-    if not (args.cmd == "clean" and args.mode == "dry-run"):
-        require_admin()
+    logger = None
+    try:
+        args = build_parser().parse_args(argv)
+        if not (args.cmd == "clean" and args.mode == "dry-run"):
+            require_admin()
 
-    cfg = load_config(config_path())
-    run_id = make_run_id()
-    logger = make_logger(logs_dir(cfg.settings.logs_dir), run_id)
-    logger.log(f"WinKam {__version__} started.")
+        cfg = load_config(config_path())
+        run_id = make_run_id()
+        logger = make_logger(logs_dir(cfg.settings.logs_dir), run_id)
+        logger.log(f"WinKam {__version__} started.")
 
-    if args.cmd == "clean":
-        mode = args.mode
-        if mode == "dry-run":
-            do_clean("DRY_RUN", cfg, logger)
-        elif mode == "advanced":
-            do_clean("ADVANCED", cfg, logger)
-        else:
-            do_clean("SAFE", cfg, logger)
-    elif args.cmd == "repair":
-        repair(logger)
-    elif args.cmd == "network":
-        network_reset(logger)
-    elif args.cmd == "backup":
-        backup(args.target, logger)
+        if args.cmd == "clean":
+            mode = args.mode
+            if mode == "dry-run":
+                do_clean("DRY_RUN", cfg, logger)
+            elif mode == "advanced":
+                do_clean("ADVANCED", cfg, logger)
+            else:
+                do_clean("SAFE", cfg, logger)
+        elif args.cmd == "repair":
+            repair(logger)
+        elif args.cmd == "network":
+            network_reset(logger)
+        elif args.cmd == "backup":
+            backup(args.target, logger)
 
-    logger.log("WinKam completed.")
+        logger.log("WinKam completed.")
+        return 0
+    except KeyboardInterrupt:
+        print("\n[IPTAL] Islem kullanici tarafindan durduruldu.", file=sys.stderr, flush=True)
+        if logger:
+            logger.log("CANCELLED: interrupted by user.")
+        return 130
+    except SystemExit as exc:
+        code = exc.code if isinstance(exc.code, int) else (0 if exc.code is None else 1)
+        if logger and code:
+            logger.log(f"ERROR: command exited with code {code}.")
+        raise
+    except Exception as exc:
+        print(f"[HATA] {type(exc).__name__}: {exc}", file=sys.stderr, flush=True)
+        if logger:
+            logger.log(f"ERROR: {type(exc).__name__}: {exc}")
+        return 1
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -1,12 +1,38 @@
 from __future__ import annotations
 
 import shutil
+import ntpath
 from dataclasses import dataclass
 from pathlib import Path
 
 from .config import WinKamConfig
 from .log import Logger
 from .shell import run
+
+
+def _safe_cleanup_target(raw: str) -> Path | None:
+    """Return a target only when it is an absolute, non-root, narrow directory."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    value = raw.strip().strip('"')
+    drive, _ = ntpath.splitdrive(value)
+    # Windows config paths are validated lexically even when tests run on Unix.
+    if drive:
+        normalized = ntpath.normpath(value)
+        parts = [part for part in normalized.replace("/", "\\").split("\\") if part and part != drive]
+        if normalized.rstrip("\\/") == drive.rstrip("\\/") or len(parts) < 2:
+            return None
+        low = normalized.replace("/", "\\").casefold().rstrip("\\")
+        forbidden = ("\\windows", "\\users", "\\program files", "\\program files (x86)", "\\programdata")
+        if any(low == f"{drive.casefold()}{item}" for item in forbidden):
+            return None
+        return Path(value)
+    p = Path(value)
+    if not p.is_absolute() or p.resolve() == Path(p.anchor).resolve():
+        return None
+    if len(p.resolve().parts) < 3:
+        return None
+    return p
 
 
 @dataclass(frozen=True)
@@ -23,9 +49,11 @@ def _iter_files(root: Path):
 def estimate_size(paths: list[str], logger: Logger) -> CleanSummary:
     total = 0
     for raw in paths:
-        if not raw:
+        p = _safe_cleanup_target(raw)
+        if p is None:
+            if raw:
+                logger.log(f"ERROR: Refusing unsafe cleanup path: {raw}")
             continue
-        p = Path(raw)
         if not p.exists():
             continue
         try:
@@ -52,14 +80,17 @@ def _refuse_root_drive(target: Path, logger: Logger) -> bool:
 
 
 def clean_dir(path: str, logger: Logger) -> None:
-    if not path:
+    if path:
+        candidate = Path(path)
+        if _refuse_root_drive(candidate, logger):
+            raise SystemExit(1)
+    p = _safe_cleanup_target(path)
+    if p is None:
+        if path:
+            logger.log(f"ERROR: Refusing unsafe cleanup path: {path}")
         return
-    p = Path(path)
     if not p.exists() or not p.is_dir():
         return
-    if _refuse_root_drive(p, logger):
-        raise SystemExit(1)
-
     # Remove children only, keep the directory.
     for child in p.iterdir():
         try:
@@ -126,9 +157,12 @@ def do_clean(mode: str, cfg: WinKamConfig, logger: Logger) -> None:
         logger.log("Yazdırma Biriktiricisi hizmeti başlatılıyor...")
         run(["powershell.exe", "-NoProfile", "-Command", "Start-Service -Name spooler -ErrorAction SilentlyContinue"], logger=logger, check=False)
 
-        # MEMORY.DMP
+        # MEMORY.DMP: a single named-file unlink, not a recursive directory
+        # wipe, so the directory whitelist in _safe_cleanup_target does not
+        # apply here (it would wrongly reject the real C:\Windows\MEMORY.DMP).
         md = Path(cfg.paths.memory_dump)
-        if md.exists() and md.is_file():
+        if (md.is_absolute() and md.name.casefold() == "memory.dmp"
+                and md.exists() and md.is_file()):
             try:
                 md.unlink()
                 logger.log("Deleted MEMORY.DMP")

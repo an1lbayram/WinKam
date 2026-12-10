@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createRunner, electronPing, isElectronAvailable, listLogs, readLog } from './winkam'
+import { WinkamApiError, createRunner, electronPing, invokeWithRetry, isElectronAvailable, listLogs, readLog } from './winkam'
 
 describe('winkam api (web/mock mode - no window.winkam bridge)', () => {
   beforeEach(() => {
@@ -150,5 +150,29 @@ describe('winkam api (electron bridge present)', () => {
 
     expect(unsubOut).toHaveBeenCalled()
     expect(unsubExit).toHaveBeenCalled()
+  })
+
+  it('electronPing retries on a transient IPC failure and resolves once invoke succeeds', async () => {
+    invoke.mockRejectedValueOnce(new Error('ERR_IPC_CHANNEL_CLOSED')).mockResolvedValueOnce({ ok: true })
+    const res = await electronPing()
+    expect(invoke).toHaveBeenCalledTimes(2)
+    expect(res).toEqual({ ok: true })
+  })
+
+  it('electronPing surfaces a WinkamApiError after exhausting retries on persistent transient failures', async () => {
+    invoke.mockRejectedValue(new Error('disconnected from main process'))
+    await expect(electronPing()).rejects.toMatchObject({
+      name: 'WinkamApiError',
+      channel: 'winkam:ping',
+      retryable: true,
+      attempts: 3,
+    })
+    expect(invoke).toHaveBeenCalledTimes(3)
+  })
+
+  it('invokeWithRetry does not retry non-transient failures', async () => {
+    invoke.mockRejectedValue(new Error('No such channel'))
+    await expect(invokeWithRetry('winkam:ping')).rejects.toBeInstanceOf(WinkamApiError)
+    expect(invoke).toHaveBeenCalledTimes(1)
   })
 })

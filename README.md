@@ -27,76 +27,49 @@ WinKam, Windows işletim sisteminizdeki gereksiz geçici dosyaları temizleyen, 
 
 ---
 
-## 💻 Sistem Gereksinimleri
+## 🚀 Kolay Kurulum
 
-1. **Windows 10 veya Windows 11**
-2. **Python** (v3.8 veya üzeri): [Python İndir](https://www.python.org/) *(CLI için)*
-3. **Node.js** (v18.0.0 veya üzeri): [Node.js İndir](https://nodejs.org/) *(Arayüz için)*
-4. **Git**: [Git İndir](https://git-scm.com/)
-5. **Yönetici Yetkisi:** `safe`/`advanced` temizlik ve onarım için PowerShell/CMD yönetici olarak açılmalıdır.
+### Ön Koşullar
 
----
+- Windows 10 veya Windows 11
+- Python 3.10 veya üzeri ([Python'u indirin](https://www.python.org/)); CLI ve Electron uygulamasının Python köprüsü için
+- Node.js 24 LTS ([Node.js'i indirin](https://nodejs.org/)); UI paketinde tanımlı Vite 8 ve Electron script'leri için
+- Git ([Git'i indirin](https://git-scm.com/))
 
-## 🚀 Kurulum ve Çalıştırma
+Yönetici yetkisi kurulum için gerekmez. Gerçek sistem temizliği ve onarım işlemlerinde PowerShell'i yönetici olarak açın; önce `dry-run` ile önizleme yapın.
 
-### ⚡ Tek Satırda Kurulum ve Çalıştırma (Hızlı Başlangıç)
+### 1. Projeyi indirin
 
-#### 🐍 Python CLI Modu (Tek Satır):
-PowerShell'i **Yönetici Olarak** açıp aşağıdaki komutu çalıştırın:
+PowerShell veya Windows Terminal'de:
 ```powershell
-git clone https://github.com/an1lbayram/WinKam.git; cd WinKam; python -m pip install -e .; winkam clean --mode dry-run
-```
-
-#### 🖥️ Electron Arayüz Modu (Tek Satır):
-```bash
-git clone https://github.com/an1lbayram/WinKam.git && cd WinKam/ui && npm install && npm run electron:dev
-```
-
----
-
-### 📋 Adım Adım Kurulum (Hiç Bilmeyenler İçin)
-
-#### 1️⃣ Terminal / Komut Satırını Yönetici Olarak Açın
-- Başlat menüsüne `PowerShell` yazın.
-- Sağ tıklayıp **"Yönetici olarak çalıştır"** (Run as Administrator) deyin.
-
-#### 2️⃣ Repoyu Klonlayın
-```bash
 git clone https://github.com/an1lbayram/WinKam.git
-```
-
-#### 3️⃣ Proje Klasörüne Geçin
-```bash
 cd WinKam
 ```
 
-#### 4️⃣ A) Python CLI ile Çalıştırma
-1. **Modülü Yükleyin:**
-   ```bash
-   python -m pip install -e .
-   ```
-2. **Önizleme Yapın (Dosya Silmez):**
-   ```bash
-   winkam clean --mode dry-run
-   ```
-3. **Güvenli Temizlik Yapın:**
-   ```bash
-   winkam clean --mode safe
-   ```
+### 2. Python CLI'yi kurup çalıştırın (isteğe bağlı)
 
-#### 4️⃣ B) Görsel Masaüstü Arayüzü (Electron) ile Çalıştırma
-1. **`ui` Klasörüne Geçin:**
-   ```bash
-   cd ui
-   ```
-2. **Paketleri Yükleyin:**
-   ```bash
-   npm install
-   ```
-3. **Masaüstü Uygulamasını Başlatın:**
-   ```bash
-   npm run electron:dev
-   ```
+```powershell
+python -m pip install -e .
+winkam clean --mode dry-run
+```
+
+Önizleme sonuçlarını kontrol ettikten sonra güvenli temizliği `winkam clean --mode safe` ile çalıştırabilirsiniz.
+
+### 3. Electron arayüzünü geliştirme modunda çalıştırın
+
+`electron:dev` script'i Python paketini de yükler. UI dizinine geçip bağımlılıkları kurun ve uygulamayı başlatın:
+```powershell
+cd ui
+npm ci
+npm run electron:dev
+```
+
+### 4. Derleme
+
+- Yalnızca web arayüzünü derlemek için `ui` dizininde: `npm run build` (çıktı: `ui/dist`)
+- Windows masaüstü yükleyicisini oluşturmak için `ui` dizininde: `npm run dist:win` (çıktı: `ui/release`)
+
+`dist:win` script'i paketleme öncesi Python kaynaklarını senkronize eder ve Windows x64 yükleyicisini oluşturur.
 
 ---
 

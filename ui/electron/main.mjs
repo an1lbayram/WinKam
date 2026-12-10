@@ -6,6 +6,21 @@ import isElevated from 'is-elevated'
 import fs from 'node:fs/promises'
 
 const { app, BrowserWindow, ipcMain } = electron
+const activeChildren = new Map()
+
+function sendToRenderer(webContents, channel, payload) {
+  if (!webContents.isDestroyed()) webContents.send(channel, payload)
+}
+
+function stopChild(child) {
+  if (!child || child.killed || child.exitCode !== null) return
+  if (process.platform === 'win32' && child.pid) {
+    const killer = spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' })
+    killer.on('error', () => child.kill())
+  } else {
+    child.kill('SIGTERM')
+  }
+}
 
 const __filename = fileURLToPath(import.meta.url)
 const __dirname = path.dirname(__filename)
@@ -21,6 +36,16 @@ function createWindow() {
       contextIsolation: true,
       nodeIntegration: false,
     },
+  })
+
+  win.on('closed', () => {
+    for (const [id, entry] of activeChildren) {
+      if (entry.webContents === win.webContents) {
+        entry.cancelled = true
+        stopChild(entry.child)
+        activeChildren.delete(id)
+      }
+    }
   })
 
   // Diagnostics: surface renderer problems in terminal.
@@ -158,22 +183,33 @@ ipcMain.handle('winkam:start', (event, payload) => {
       },
     })
   } catch (e) {
-    webContents.send('winkam:output', { id, chunk: `Spawn error: ${e}\n` })
-    webContents.send('winkam:exit', { id, code: 1 })
+    sendToRenderer(webContents, 'winkam:output', { id, stream: 'stderr', chunk: `Spawn error: ${e}\n` })
+    sendToRenderer(webContents, 'winkam:exit', { id, code: 1, signal: null, error: String(e), cancelled: false })
     return id
   }
 
+  const entry = { child, webContents, spawnError: null, cancelled: false }
+  activeChildren.set(id, entry)
+
   child.stdout.on('data', (buf) => {
-    webContents.send('winkam:output', { id, chunk: buf.toString('utf-8') })
+    sendToRenderer(webContents, 'winkam:output', { id, stream: 'stdout', chunk: buf.toString('utf-8') })
   })
   child.stderr.on('data', (buf) => {
-    webContents.send('winkam:output', { id, chunk: buf.toString('utf-8') })
+    sendToRenderer(webContents, 'winkam:output', { id, stream: 'stderr', chunk: buf.toString('utf-8') })
   })
   child.on('error', (err) => {
-    webContents.send('winkam:output', { id, chunk: `Process error: ${err}\n` })
+    entry.spawnError = String(err)
+    sendToRenderer(webContents, 'winkam:output', { id, stream: 'stderr', chunk: `Process error: ${err}\n` })
   })
-  child.on('close', (code) => {
-    webContents.send('winkam:exit', { id, code: code ?? 0 })
+  child.on('close', (code, signal) => {
+    activeChildren.delete(id)
+    sendToRenderer(webContents, 'winkam:exit', {
+      id,
+      code: code ?? (entry.cancelled ? 130 : 1),
+      signal,
+      error: entry.spawnError,
+      cancelled: entry.cancelled,
+    })
   })
 
   return id
