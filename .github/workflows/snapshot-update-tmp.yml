@@ -1,0 +1,39 @@
+# Gecici is: mobil gorsel referansi Windows'ta yeniden uretip loga yazar.
+# Yalnizca bu dala push'ta calisir; main'i etkilemez.
+name: Snapshot guncelleme (gecici)
+
+on:
+  push:
+    branches: [claude/winkam-mobil-snapshot]
+
+permissions:
+  contents: read
+
+jobs:
+  snapshot:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Gorsel referanslari yeniden uret
+        run: npx playwright test e2e/visual.spec.js --project=chromium --update-snapshots
+      - name: Mobil referansi base64 olarak yazdir
+        shell: pwsh
+        run: |
+          $f = "e2e/visual.spec.js-snapshots/overview-mobile-chromium-win32.png"
+          $b = [Convert]::ToBase64String([IO.File]::ReadAllBytes($f))
+          Write-Output "SNAP-BEGIN"
+          for ($i = 0; $i -lt $b.Length; $i += 4000) {
+            Write-Output ("SNAP:" + $b.Substring($i, [Math]::Min(4000, $b.Length - $i)))
+          }
+          Write-Output "SNAP-END"
+          (Get-FileHash $f -Algorithm SHA256).Hash
