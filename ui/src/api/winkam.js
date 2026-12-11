@@ -38,7 +38,11 @@ export async function invokeWithRetry(channel, payload, { retries = 2, retryDela
     let lastError
     for (let attempt = 1; attempt <= retries + 1; attempt++) {
         try {
-            return await window.winkam.invoke(channel, payload)
+            // Payload'suz kanallarda ikinci argumani hic gecirmiyoruz; boylece
+            // IPC cagrisi tam olarak `invoke(channel)` seklinde kalir.
+            return await (payload === undefined
+                ? window.winkam.invoke(channel)
+                : window.winkam.invoke(channel, payload))
         } catch (err) {
             lastError = err
             const retryable = isRetryable(err)

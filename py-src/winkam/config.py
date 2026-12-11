@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import ntpath
 from configparser import ConfigParser
 from dataclasses import dataclass
 from pathlib import Path
-import ntpath
 
 from .paths import expand_env_vars
 
