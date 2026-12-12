@@ -18,6 +18,7 @@ import { createRunner, electronPing, isElectronAvailable, listLogs, readLog } fr
 import { Button } from './components/Button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from './components/Card'
 import { cn } from './lib/cn'
+import CreditLink from './components/CreditLink.jsx'
 
 function Shell({ children }) {
   const electronOk = isElectronAvailable()
@@ -75,16 +76,8 @@ function Shell({ children }) {
               <div>
                 <div className="text-sm font-semibold leading-tight">WinKam</div>
                 <div className="text-xs text-white/60">Profesyonel Temizlik Paneli</div>
-                <div className="mt-1.5 flex items-center gap-1 text-[11px] text-white/60">
-                  Created by
-                  <a
-                    href="https://an1lbayram-github-io.vercel.app/"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 rounded bg-violet-500/10 px-1.5 py-0.5 font-medium text-violet-300 transition-all hover:scale-105 hover:bg-violet-500/20 hover:text-violet-200 active:scale-95"
-                  >
-                    <span className="font-mono text-[10px]">&lt;/&gt;</span> an1lbayram
-                  </a>
+                <div className="mt-1.5">
+                  <CreditLink placement="header" />
                 </div>
               </div>
             </div>
@@ -133,7 +126,12 @@ function Shell({ children }) {
           </div>
         </aside>
 
-        <main className="flex min-w-0 flex-1 flex-col gap-6">{children}</main>
+        <main className="flex min-w-0 flex-1 flex-col gap-6">
+          {children}
+          <footer className="flex justify-center border-t border-white/10 pt-5 pb-2">
+            <CreditLink placement="footer" live />
+          </footer>
+        </main>
       </div>
     </div>
   )
