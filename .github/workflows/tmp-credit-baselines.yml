@@ -1,0 +1,33 @@
+name: Temporary - refresh visual baselines
+
+on:
+  push:
+    branches: [ci/credit-baselines]
+
+permissions:
+  contents: write
+
+jobs:
+  baselines:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: ui
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: ui/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test e2e/visual.spec.js --project=chromium --update-snapshots
+      - name: Push refreshed baselines
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add e2e/visual.spec.js-snapshots
+          git commit -m "test: refresh visual baselines" || { echo "no change"; exit 0; }
+          git push origin HEAD:ci/credit-baselines
